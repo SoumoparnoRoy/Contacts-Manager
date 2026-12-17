@@ -1,7 +1,9 @@
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/presentation/common/match_range.dart';
+import 'package:contacts_manager/presentation/router.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 /// One contact in the list or in search results. Cards in the same group read
 /// as one stack: round outer corners, tight corners between cards.
@@ -37,46 +39,53 @@ class ContactCard extends StatelessWidget {
       padding: EdgeInsets.only(bottom: isLastInGroup ? 0 : 3),
       child: Material(
         color: scheme.surfaceContainer,
+        clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
             top: isFirstInGroup ? _outer : _inner,
             bottom: isLastInGroup ? _outer : _inner,
           ),
         ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 72),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                ContactAvatar(contact: contact),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text.rich(
-                        markMatch(
-                          name.isEmpty ? 'No name' : name,
-                          nameMatch,
-                          scheme.primary,
+        child: InkWell(
+          onTap: () => context.push(AppRoutes.detail(contact.id)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 72),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  ContactAvatar(contact: contact),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text.rich(
+                          markMatch(
+                            name.isEmpty ? 'No name' : name,
+                            nameMatch,
+                            scheme.primary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            fontStyle: name.isEmpty ? FontStyle.italic : null,
+                          ),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyLarge?.copyWith(
-                          fontStyle: name.isEmpty ? FontStyle.italic : null,
+                        _EmailAndPhone(
+                          contact: contact,
+                          emailMatch: emailMatch,
                         ),
-                      ),
-                      _EmailAndPhone(contact: contact, emailMatch: emailMatch),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                if (contact.syncStatus != SyncStatus.synced) ...[
-                  const SizedBox(width: 8),
-                  SyncChip(status: contact.syncStatus),
+                  if (contact.syncStatus != SyncStatus.synced) ...[
+                    const SizedBox(width: 8),
+                    SyncChip(status: contact.syncStatus),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -138,9 +147,10 @@ class _EmailAndPhone extends StatelessWidget {
 }
 
 class ContactAvatar extends StatelessWidget {
-  const ContactAvatar({super.key, required this.contact});
+  const ContactAvatar({super.key, required this.contact, this.radius = 20});
 
   final Contact contact;
+  final double radius;
 
   // Fixed colours, each dark enough for a white initial in both themes.
   static const _colors = [
@@ -159,7 +169,7 @@ class ContactAvatar extends StatelessWidget {
     final name = contact.fullName;
     final image = contact.image;
     return CircleAvatar(
-      radius: 20,
+      radius: radius,
       // Keyed on the id so a contact keeps its colour when renamed; % on a
       // negative local id is still in range in Dart.
       backgroundColor: _colors[contact.id % _colors.length],
@@ -167,13 +177,16 @@ class ContactAvatar extends StatelessWidget {
       // Offline or a broken link: the initial underneath stays visible.
       onForegroundImageError: image.isEmpty ? null : (_, _) {},
       child: name.isEmpty
-          ? const Icon(Icons.person, color: Colors.white)
+          ? Icon(Icons.person, color: Colors.white, size: radius * 1.2)
           : Text(
               String.fromCharCode(name.runes.first).toUpperCase(),
-              style: const TextStyle(
+              // The initial keeps the same share of the circle at any size,
+              // and doesn't grow with the text scale, or it would spill out.
+              textScaler: TextScaler.noScaling,
+              style: TextStyle(
                 color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w500,
+                fontSize: radius * 0.9,
+                fontWeight: radius > 20 ? FontWeight.w400 : FontWeight.w500,
               ),
             ),
     );

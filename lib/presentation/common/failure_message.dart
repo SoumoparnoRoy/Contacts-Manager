@@ -8,5 +8,6 @@ String failureMessage(Failure failure) => switch (failure) {
   ServerFailure() => 'The server had a problem. Try again later.',
   NotFoundFailure() => 'That contact no longer exists.',
   CancelledFailure() => 'The request was cancelled.',
+  InvalidContactFailure() => 'Check the highlighted fields.',
   UnknownFailure() => 'Something went wrong. Try again.',
 };

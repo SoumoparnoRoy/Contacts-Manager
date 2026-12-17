@@ -1,3 +1,5 @@
+import 'package:contacts_manager/domain/entities/contact_rules.dart';
+
 /// Everything the data layer can fail with. Callers switch over these instead
 /// of catching dio or drift exceptions, so no layer above data imports either.
 sealed class Failure implements Exception {
@@ -35,4 +37,12 @@ final class UnknownFailure extends Failure {
   const UnknownFailure(this.cause);
 
   final Object cause;
+}
+
+/// A contact that breaks `ContactRules`. The form checks first, so this only
+/// stops a caller that skipped it.
+final class InvalidContactFailure extends Failure {
+  const InvalidContactFailure(this.problems);
+
+  final Map<DraftField, DraftProblem> problems;
 }

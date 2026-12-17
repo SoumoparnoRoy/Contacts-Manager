@@ -37,8 +37,12 @@ class ContactsListScreen extends ConsumerWidget {
             child: Column(
               children: [
                 const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
                   child: _SearchField(),
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: _CreatePill(),
                 ),
                 Expanded(
                   child: RefreshIndicator(
@@ -109,6 +113,46 @@ class _SearchField extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(color: color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreatePill extends StatelessWidget {
+  const _CreatePill();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSecondaryContainer;
+    return Material(
+      color: theme.colorScheme.secondaryContainer,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push(AppRoutes.create),
+        child: Semantics(
+          button: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.person_add_alt_1_outlined, color: color),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      'Create new contact',
+                      style: theme.textTheme.labelLarge?.copyWith(color: color),
                     ),
                   ),
                 ],
