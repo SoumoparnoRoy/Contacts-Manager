@@ -327,6 +327,32 @@ void main() {
       expect(await ids('%'), isEmpty);
     });
 
+    test(
+      'matches the email before the @ only, unless the query has one',
+      () async {
+        serverReturns(
+          _page([
+            _user(1, firstName: 'Emily'),
+            _user(2, firstName: 'Michael', lastName: 'Brown'),
+          ]),
+        );
+        await repo.loadPage(skip: 0);
+
+        Future<List<int>> ids(String query) async =>
+            (await repo.watchContacts(query: query).first)
+                .map((c) => c.id)
+                .toList();
+
+        // Every address ends in x.dummyjson.com; "son" there must not match
+        // Michael. Emily still matches, by her last name.
+        expect(await ids('son'), [1]);
+        expect(await ids('dummy'), isEmpty);
+        expect(await ids('chael2'), [2]);
+        // Someone typing an address gets the whole email searched.
+        expect(await ids('michael2@x.dummy'), [2]);
+      },
+    );
+
     test('stores remote matches so they show up offline later', () async {
       when(
         () => remote.search(

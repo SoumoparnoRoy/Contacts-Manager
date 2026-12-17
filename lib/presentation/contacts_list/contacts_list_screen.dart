@@ -2,8 +2,10 @@ import 'package:contacts_manager/presentation/common/failure_message.dart';
 import 'package:contacts_manager/presentation/contacts_list/contact_card.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_list_view.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart';
+import 'package:contacts_manager/presentation/router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 class ContactsListScreen extends ConsumerWidget {
   const ContactsListScreen({super.key});
@@ -76,8 +78,8 @@ class ContactsListScreen extends ConsumerWidget {
   }
 }
 
-/// The search entry point. It opens search once that screen exists; until
-/// then it only holds its place in the layout.
+/// Looks like a search field but is a button: tapping it opens search, where
+/// the real field takes the keyboard.
 class _SearchField extends StatelessWidget {
   const _SearchField();
 
@@ -88,23 +90,30 @@ class _SearchField extends StatelessWidget {
     return Material(
       color: theme.colorScheme.surfaceContainerHigh,
       shape: const StadiumBorder(),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          child: Row(
-            children: [
-              Icon(Icons.search, color: color),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Text(
-                  'Search contacts',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyLarge?.copyWith(color: color),
-                ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push(AppRoutes.search),
+        child: Semantics(
+          button: true,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.search, color: color),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      'Search contacts',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(color: color),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

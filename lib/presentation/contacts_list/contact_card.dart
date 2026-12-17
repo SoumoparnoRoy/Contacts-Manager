@@ -1,20 +1,25 @@
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
+import 'package:contacts_manager/presentation/common/match_range.dart';
 import 'package:flutter/material.dart';
 
-/// One contact in the list. Cards in the same letter group read as one stack:
-/// round outer corners, tight corners between cards.
+/// One contact in the list or in search results. Cards in the same group read
+/// as one stack: round outer corners, tight corners between cards.
 class ContactCard extends StatelessWidget {
   const ContactCard({
     super.key,
     required this.contact,
     required this.isFirstInGroup,
     required this.isLastInGroup,
+    this.highlight = '',
   });
 
   final Contact contact;
   final bool isFirstInGroup;
   final bool isLastInGroup;
+
+  /// Marked in the name if it's there, else in the email.
+  final String highlight;
 
   static const _outer = Radius.circular(22);
   static const _inner = Radius.circular(4);
@@ -24,6 +29,10 @@ class ContactCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final name = contact.fullName;
+    final nameMatch = matchRange(name, highlight);
+    final emailMatch = nameMatch == null
+        ? emailMatchRange(contact.email, highlight)
+        : null;
     return Padding(
       padding: EdgeInsets.only(bottom: isLastInGroup ? 0 : 3),
       child: Material(
@@ -47,15 +56,19 @@ class ContactCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        name.isEmpty ? 'No name' : name,
+                      Text.rich(
+                        markMatch(
+                          name.isEmpty ? 'No name' : name,
+                          nameMatch,
+                          scheme.primary,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyLarge?.copyWith(
                           fontStyle: name.isEmpty ? FontStyle.italic : null,
                         ),
                       ),
-                      _EmailAndPhone(contact: contact),
+                      _EmailAndPhone(contact: contact, emailMatch: emailMatch),
                     ],
                   ),
                 ),
@@ -75,9 +88,10 @@ class ContactCard extends StatelessWidget {
 /// "email · phone" on one line. The email gives way first, so the phone stays
 /// readable; the phone only shortens when the text is scaled very large.
 class _EmailAndPhone extends StatelessWidget {
-  const _EmailAndPhone({required this.contact});
+  const _EmailAndPhone({required this.contact, this.emailMatch});
 
   final Contact contact;
+  final (int, int)? emailMatch;
 
   @override
   Widget build(BuildContext context) {
@@ -87,8 +101,8 @@ class _EmailAndPhone extends StatelessWidget {
     );
     TextStyle? styleFor(String value) =>
         value.isEmpty ? style?.copyWith(fontStyle: FontStyle.italic) : style;
-    Text line(String text, String value) => Text(
-      text,
+    Text line(String text, String value, [(int, int)? match]) => Text.rich(
+      markMatch(text, match, theme.colorScheme.primary),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: styleFor(value),
@@ -97,6 +111,7 @@ class _EmailAndPhone extends StatelessWidget {
     final email = line(
       contact.email.isEmpty ? 'No email' : contact.email,
       contact.email,
+      emailMatch,
     );
     final phone = contact.phone.isEmpty ? 'No phone' : contact.phone;
 
@@ -210,4 +225,19 @@ class SyncChip extends StatelessWidget {
       ),
     );
   }
+}
+
+TextSpan markMatch(String text, (int, int)? match, Color color) {
+  if (match == null) return TextSpan(text: text);
+  final (start, end) = match;
+  return TextSpan(
+    children: [
+      TextSpan(text: text.substring(0, start)),
+      TextSpan(
+        text: text.substring(start, end),
+        style: TextStyle(fontWeight: FontWeight.w700, color: color),
+      ),
+      TextSpan(text: text.substring(end)),
+    ],
+  );
 }

@@ -8,8 +8,8 @@ import 'package:contacts_manager/domain/entities/contact.dart';
 abstract interface class ContactsRepository {
   static const pageSize = 20;
 
-  /// Contacts that aren't deleted, filtered by name or email when [query]
-  /// isn't empty. Sorted by first then last name; names that don't start with
+  /// Contacts that aren't deleted, filtered when [query] isn't empty by name
+  /// or by the email before its @ (the whole email if [query] has an @). Sorted by first then last name; names that don't start with
   /// an ASCII letter come last.
   Stream<List<Contact>> watchContacts({String query = ''});
 

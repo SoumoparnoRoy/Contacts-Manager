@@ -5,6 +5,7 @@ import 'package:contacts_manager/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/data/repositories/contacts_repository_impl.dart';
 import 'package:contacts_manager/domain/repositories/contacts_repository.dart';
 import 'package:contacts_manager/domain/usecases/load_contacts_page.dart';
+import 'package:contacts_manager/domain/usecases/search_remote_contacts.dart';
 import 'package:contacts_manager/domain/usecases/watch_contacts.dart';
 import 'package:dio/dio.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -45,4 +46,8 @@ final watchContactsProvider = Provider<WatchContacts>(
 
 final loadContactsPageProvider = Provider<LoadContactsPage>(
   (ref) => LoadContactsPage(ref.watch(contactsRepositoryProvider)),
+);
+
+final searchRemoteContactsProvider = Provider<SearchRemoteContacts>(
+  (ref) => SearchRemoteContacts(ref.watch(contactsRepositoryProvider)),
 );

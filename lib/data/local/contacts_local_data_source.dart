@@ -21,13 +21,17 @@ class ContactsLocalDataSource {
     final trimmed = query.trim();
     if (trimmed.isNotEmpty) {
       final pattern = '%${_escapeLike(trimmed)}%';
+      // Server emails all end in the same domain, so matching it would turn
+      // "son" or "json" into every contact. Only the part before the @ counts,
+      // unless the query has an @ itself: then it's an address being typed.
+      final emailPattern = trimmed.contains('@') ? pattern : '$pattern@%';
       select.where(
         (c) =>
             (c.firstName + const Constant(' ') + c.lastName).like(
               pattern,
               escapeChar: r'\',
             ) |
-            c.email.like(pattern, escapeChar: r'\'),
+            c.email.like(emailPattern, escapeChar: r'\'),
       );
     }
     // A to Z by first then last name, so local creates land in their place.
