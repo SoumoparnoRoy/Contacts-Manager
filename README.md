@@ -9,7 +9,7 @@ Flutter 3.47.9 (stable), Dart 3.13.7.
 The drift, freezed and json_serializable outputs (`*.g.dart`, `*.freezed.dart`) are committed, so a fresh clone runs with `flutter pub get` and `flutter test` and no code generation step. After changing an annotated file, regenerate them with:
 
 ```
-dart run build_runner build --delete-conflicting-outputs
+dart run build_runner build
 ```
 
 They are excluded from `flutter analyze` and from the format check.
