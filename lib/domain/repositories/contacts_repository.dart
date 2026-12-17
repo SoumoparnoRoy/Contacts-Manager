@@ -9,7 +9,8 @@ abstract interface class ContactsRepository {
   static const pageSize = 20;
 
   /// Contacts that aren't deleted, filtered by name or email when [query]
-  /// isn't empty. Contacts created on this device come first, newest first.
+  /// isn't empty. Sorted by first then last name; names that don't start with
+  /// an ASCII letter come last.
   Stream<List<Contact>> watchContacts({String query = ''});
 
   /// Emits null while the contact doesn't exist or is deleted.

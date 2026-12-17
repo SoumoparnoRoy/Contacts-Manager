@@ -30,9 +30,14 @@ class ContactsLocalDataSource {
             c.email.like(pattern, escapeChar: r'\'),
       );
     }
-    // Local creates (negative ids) first, newest first; then server order.
+    // A to Z by first then last name, so local creates land in their place.
+    // Names not starting with an ASCII letter go last, as sectionLetter()'s "#".
     select.orderBy([
-      (c) => OrderingTerm.asc(c.id.isBiggerThanValue(0)),
+      (c) => OrderingTerm.desc(
+        c.firstName.substr(1, 1).upper().isBetweenValues('A', 'Z'),
+      ),
+      (c) => OrderingTerm.asc(c.firstName.collate(Collate.noCase)),
+      (c) => OrderingTerm.asc(c.lastName.collate(Collate.noCase)),
       (c) => OrderingTerm.asc(c.id),
     ]);
     return select.watch();

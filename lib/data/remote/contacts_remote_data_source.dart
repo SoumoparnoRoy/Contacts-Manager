@@ -12,8 +12,16 @@ class ContactsRemoteDataSource {
   // asking for only these fields keeps them off the device.
   static const _fields = 'firstName,lastName,email,phone,image';
 
+  /// Pages come sorted by first name, so the list's letter groups fill in
+  /// order as pages arrive. dummyjson breaks ties by id, which keeps page
+  /// boundaries stable between calls.
   Future<UsersPageDto> fetchPage({required int skip, required int limit}) =>
-      _getPage('/users', {'skip': skip, 'limit': limit});
+      _getPage('/users', {
+        'skip': skip,
+        'limit': limit,
+        'sortBy': 'firstName',
+        'order': 'asc',
+      });
 
   Future<UsersPageDto> search(
     String query, {

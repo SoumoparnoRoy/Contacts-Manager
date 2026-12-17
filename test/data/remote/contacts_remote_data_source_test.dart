@@ -46,31 +46,36 @@ void main() {
     source = ContactsRemoteDataSource(buildDio()..httpClientAdapter = adapter);
   }
 
-  test('asks for one page of only the fields it needs', () async {
-    serve(
-      (_) => _json({
-        'users': [
-          // dummyjson can leave fields out or send null.
-          {'id': 1, 'firstName': 'Emily', 'phone': null},
-        ],
-        'total': 208,
-        'skip': 20,
-        'limit': 1,
-      }),
-    );
+  test(
+    'asks for one page, sorted by first name, of only the fields it needs',
+    () async {
+      serve(
+        (_) => _json({
+          'users': [
+            // dummyjson can leave fields out or send null.
+            {'id': 1, 'firstName': 'Emily', 'phone': null},
+          ],
+          'total': 208,
+          'skip': 20,
+          'limit': 1,
+        }),
+      );
 
-    final page = await source.fetchPage(skip: 20, limit: 1);
+      final page = await source.fetchPage(skip: 20, limit: 1);
 
-    final params = adapter.lastRequest!.queryParameters;
-    expect(params['skip'], 20);
-    expect(params['limit'], 1);
-    expect(params['select'], 'firstName,lastName,email,phone,image');
-    final user = page.users.single;
-    expect(user.firstName, 'Emily');
-    expect(user.lastName, '');
-    expect(user.phone, '');
-    expect(page.total, 208);
-  });
+      final params = adapter.lastRequest!.queryParameters;
+      expect(params['skip'], 20);
+      expect(params['limit'], 1);
+      expect(params['sortBy'], 'firstName');
+      expect(params['order'], 'asc');
+      expect(params['select'], 'firstName,lastName,email,phone,image');
+      final user = page.users.single;
+      expect(user.firstName, 'Emily');
+      expect(user.lastName, '');
+      expect(user.phone, '');
+      expect(page.total, 208);
+    },
+  );
 
   test('a 404 maps to NotFoundFailure', () async {
     serve((_) => _json({'message': 'not found'}, 404));

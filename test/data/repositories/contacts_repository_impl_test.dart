@@ -24,10 +24,14 @@ const _draft = ContactDraft(
   phone: '+44 20 7946 0000',
 );
 
-UserDto _user(int id, {String firstName = 'Emily'}) => UserDto(
+UserDto _user(
+  int id, {
+  String firstName = 'Emily',
+  String lastName = 'Johnson',
+}) => UserDto(
   id: id,
   firstName: firstName,
-  lastName: 'Johnson',
+  lastName: lastName,
   email: '${firstName.toLowerCase()}$id@x.dummyjson.com',
   phone: '+81 965-431-3024',
 );
@@ -272,6 +276,33 @@ void main() {
         throwsA(isA<NotFoundFailure>()),
       );
     });
+  });
+
+  group('watchContacts', () {
+    test(
+      'sorts by first then last name, ignoring case, with non-letters last',
+      () async {
+        serverReturns(
+          _page([
+            _user(1, firstName: 'zoe', lastName: 'Bennett'),
+            _user(2, firstName: 'Øyvind'),
+            _user(3, firstName: 'Aaron', lastName: 'West'),
+            _user(4, firstName: '1st floor'),
+            _user(5, firstName: 'Aaron', lastName: 'Cook'),
+            _user(6, firstName: 'Brooklyn'),
+          ]),
+        );
+        await repo.loadPage(skip: 0);
+        // A contact created here lands in its place, not at the top.
+        final local = await repo.createContact(
+          _draft.copyWith(firstName: 'Abigail'),
+        );
+
+        final contacts = await repo.watchContacts().first;
+
+        expect(contacts.map((c) => c.id), [5, 3, local, 6, 1, 4, 2]);
+      },
+    );
   });
 
   group('search', () {
