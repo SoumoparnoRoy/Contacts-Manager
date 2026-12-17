@@ -5,6 +5,7 @@ import 'package:contacts_manager/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/data/repositories/contacts_repository_impl.dart';
 import 'package:contacts_manager/domain/repositories/contacts_repository.dart';
 import 'package:contacts_manager/domain/usecases/create_contact.dart';
+import 'package:contacts_manager/domain/usecases/delete_contact.dart';
 import 'package:contacts_manager/domain/usecases/load_contacts_page.dart';
 import 'package:contacts_manager/domain/usecases/search_remote_contacts.dart';
 import 'package:contacts_manager/domain/usecases/update_contact.dart';
@@ -65,4 +66,8 @@ final createContactProvider = Provider<CreateContact>(
 
 final updateContactProvider = Provider<UpdateContact>(
   (ref) => UpdateContact(ref.watch(contactsRepositoryProvider)),
+);
+
+final deleteContactProvider = Provider<DeleteContact>(
+  (ref) => DeleteContact(ref.watch(contactsRepositoryProvider)),
 );

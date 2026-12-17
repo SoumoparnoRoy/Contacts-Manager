@@ -1,3 +1,4 @@
+import 'package:contacts_manager/data/providers.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
@@ -23,12 +24,29 @@ class ContactDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         actions: [
-          if (loaded != null)
+          if (loaded != null) ...[
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit contact',
               onPressed: () => context.push(AppRoutes.edit(id)),
             ),
+            PopupMenuButton<_MenuAction>(
+              tooltip: 'More options',
+              onSelected: (_) => _delete(context, ref, loaded),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: _MenuAction.delete,
+                  child: Row(
+                    children: [
+                      Icon(Icons.delete_outline),
+                      SizedBox(width: 12),
+                      Text('Delete'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
       body: switch (contact) {
@@ -39,6 +57,83 @@ class ContactDetailScreen extends ConsumerWidget {
         ),
         _ => const Center(child: CircularProgressIndicator()),
       },
+    );
+  }
+
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    Contact contact,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => DeleteContactDialog(name: contact.fullName),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final delete = ref.read(deleteContactProvider);
+    try {
+      await delete(id);
+    } catch (error) {
+      if (!context.mounted) return;
+      final failure = error is Failure ? error : UnknownFailure(error);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(failureMessage(failure))));
+      return;
+    }
+    if (!context.mounted) return;
+    // Back to the list or search, which already show it gone. The router
+    // always puts the list under a detail, so `go` is only a safety net.
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(AppRoutes.contacts);
+    }
+  }
+}
+
+enum _MenuAction { delete }
+
+/// Asks before deleting; returns true from the route only on Delete.
+class DeleteContactDialog extends StatelessWidget {
+  const DeleteContactDialog({super.key, required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Delete contact?'),
+      content: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: name.isEmpty ? 'This contact' : name,
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurface,
+              ),
+            ),
+            const TextSpan(
+              text:
+                  " will be removed from your contacts. This can't be undone.",
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: scheme.error),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
     );
   }
 }
