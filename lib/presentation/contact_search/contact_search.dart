@@ -4,6 +4,7 @@ import 'package:contacts_manager/data/providers.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/failure.dart';
 import 'package:contacts_manager/domain/usecases/search_remote_contacts.dart';
+import 'package:contacts_manager/presentation/common/online_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -53,6 +54,16 @@ class ContactSearchNotifier extends Notifier<ContactSearch> {
       _generation++;
       // Leaving search cancels a request still in flight.
       unawaited(_searchRemote(''));
+    });
+    // A search that failed for want of a connection runs again once there is
+    // one, which also clears its offline note.
+    ref.listen(onlineProvider, (previous, next) {
+      final failure = state.serverFailure;
+      if (next.value == true &&
+          previous?.value != true &&
+          (failure is NetworkFailure || failure is TimeoutFailure)) {
+        retry();
+      }
     });
     return const ContactSearch();
   }

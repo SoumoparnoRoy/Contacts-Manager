@@ -3,6 +3,7 @@ import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
 import 'package:contacts_manager/presentation/app.dart';
+import 'package:contacts_manager/presentation/common/retry_sync.dart';
 import 'package:contacts_manager/presentation/contact_search/contact_search.dart';
 import 'package:contacts_manager/presentation/contact_search/contact_search_screen.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/sync_fakes.dart';
 import '../contacts_list/fakes.dart';
 import 'fakes.dart';
 
@@ -38,6 +40,9 @@ void main() {
   setUp(() => searchRemote = FakeSearchRemoteContacts());
 
   List<Override> overrides(List<Contact> contacts) => [
+    networkStatusProvider.overrideWithValue(FakeNetworkStatus()),
+    syncEngineProvider.overrideWithValue(IdleSyncEngine()),
+    failedSyncCountProvider.overrideWith((ref) => Stream.value(0)),
     searchRemoteContactsProvider.overrideWithValue(searchRemote),
     watchContactsProvider.overrideWithValue(FakeWatchContacts(contacts)),
   ];

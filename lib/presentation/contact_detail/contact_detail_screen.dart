@@ -4,6 +4,7 @@ import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
 import 'package:contacts_manager/presentation/common/contact_provider.dart';
 import 'package:contacts_manager/presentation/common/failure_message.dart';
+import 'package:contacts_manager/presentation/common/retry_sync.dart';
 import 'package:contacts_manager/presentation/contacts_list/contact_card.dart';
 import 'package:contacts_manager/presentation/router.dart';
 import 'package:flutter/material.dart';
@@ -138,13 +139,13 @@ class DeleteContactDialog extends StatelessWidget {
   }
 }
 
-class _Details extends StatelessWidget {
+class _Details extends ConsumerWidget {
   const _Details({required this.contact});
 
   final Contact contact;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final name = contact.fullName;
     return Align(
@@ -188,7 +189,11 @@ class _Details extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             const _SectionHeader('Sync'),
-            _SyncCard(status: contact.syncStatus),
+            _SyncCard(
+              status: contact.syncStatus,
+              onRetry: () =>
+                  retryFailedSync(context, ref, contactId: contact.id),
+            ),
           ],
         ),
       ),
@@ -303,9 +308,12 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _SyncCard extends StatelessWidget {
-  const _SyncCard({required this.status});
+  const _SyncCard({required this.status, required this.onRetry});
 
   final SyncStatus status;
+
+  /// Offered only once the change has stopped retrying by itself.
+  final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -357,6 +365,12 @@ class _SyncCard extends StatelessWidget {
               ],
             ),
           ),
+          if (status == SyncStatus.failed)
+            TextButton(
+              onPressed: onRetry,
+              style: TextButton.styleFrom(foregroundColor: foreground),
+              child: const Text('Try Again'),
+            ),
         ],
       ),
     );

@@ -32,6 +32,28 @@ class ContactsRemoteDataSource {
     'limit': limit,
   }, cancelToken: cancelToken);
 
+  // dummyjson answers writes with the whole fake user, ignoring `select`, and
+  // never stores them. Only the status matters, so the bodies are dropped
+  // unread and nothing from them reaches the database.
+
+  /// [body] holds the contact's fields as the queue stored them.
+  Future<void> createUser(Map<String, Object?> body) =>
+      _send(() => _dio.post<void>('/users/add', data: body));
+
+  Future<void> updateUser(int id, Map<String, Object?> body) =>
+      _send(() => _dio.put<void>('/users/$id', data: body));
+
+  Future<void> deleteUser(int id) =>
+      _send(() => _dio.delete<void>('/users/$id'));
+
+  Future<void> _send(Future<Response<void>> Function() request) async {
+    try {
+      await request();
+    } on DioException catch (e) {
+      throw failureFromDio(e);
+    }
+  }
+
   Future<UsersPageDto> _getPage(
     String path,
     Map<String, Object> params, {

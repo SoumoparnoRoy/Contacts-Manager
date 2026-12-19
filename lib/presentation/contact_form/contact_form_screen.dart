@@ -56,7 +56,7 @@ String? fieldMessage(DraftField field, DraftProblem? problem) =>
 class _ContactForm extends ConsumerStatefulWidget {
   const _ContactForm({super.key, required this.contact});
 
-  /// The contact as it was when the form opened; null when creating.
+  /// The contact as the database has it now; null when creating.
   final Contact? contact;
 
   @override
@@ -66,7 +66,7 @@ class _ContactForm extends ConsumerStatefulWidget {
 class _ContactFormState extends ConsumerState<_ContactForm> {
   static const _maxContentWidth = 600.0;
 
-  late final ContactDraft _initial;
+  late ContactDraft _initial;
   late final _firstName = TextEditingController(text: _initial.firstName);
   late final _lastName = TextEditingController(text: _initial.lastName);
   late final _email = TextEditingController(text: _initial.email);
@@ -105,6 +105,31 @@ class _ContactFormState extends ConsumerState<_ContactForm> {
   }
 
   void _changed() => setState(() {});
+
+  @override
+  void didUpdateWidget(_ContactForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final c = widget.contact;
+    if (c == null) return;
+    final stored = ContactDraft(
+      firstName: c.firstName,
+      lastName: c.lastName,
+      email: c.email,
+      phone: c.phone,
+    );
+    // A refresh can rewrite the stored contact while the form is open. Fields
+    // the user hasn't touched follow it, so Save can't put the old value back.
+    if (stored == _initial) return;
+    void follow(TextEditingController field, String was, String now) {
+      if (field.text == was) field.text = now;
+    }
+
+    follow(_firstName, _initial.firstName, stored.firstName);
+    follow(_lastName, _initial.lastName, stored.lastName);
+    follow(_email, _initial.email, stored.email);
+    follow(_phone, _initial.phone, stored.phone);
+    _initial = stored;
+  }
 
   @override
   void dispose() {

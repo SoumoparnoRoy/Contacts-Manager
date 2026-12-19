@@ -31,4 +31,12 @@ abstract interface class ContactsRepository {
   Future<void> updateContact(int id, ContactDraft draft);
 
   Future<void> deleteContact(int id);
+
+  /// Gives changes that stopped retrying another set of retries:
+  /// [contactId]'s, or every failed one when it is null.
+  Future<void> retryFailedSync({int? contactId});
+
+  /// How many contacts have a change that stopped retrying, deleted ones
+  /// included.
+  Stream<int> watchFailedSyncCount();
 }

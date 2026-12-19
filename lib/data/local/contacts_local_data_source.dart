@@ -195,6 +195,114 @@ class ContactsLocalDataSource {
     }
   });
 
+  // The sync engine's side of the queue. An entry at the engine's attempt
+  // limit stays, so the change isn't lost, and waits for the user's retry.
+
+  Future<List<SyncQueueEntry>> queueInOrder() => (_db.select(
+    _db.syncQueue,
+  )..orderBy([(q) => OrderingTerm.asc(q.id)])).get();
+
+  Future<SyncQueueEntry?> queueEntry(int id) => (_db.select(
+    _db.syncQueue,
+  )..where((q) => q.id.equals(id))).getSingleOrNull();
+
+  /// Fires after every write to the queue, the engine's own included.
+  Stream<void> watchQueueWrites() =>
+      _db.tableUpdates(TableUpdateQuery.onTable(_db.syncQueue));
+
+  /// Marks [pushed] as delivered, unless the user changed the contact while
+  /// it was on its way.
+  Future<void> completeEntry(SyncQueueEntry pushed) =>
+      _db.transaction(() async {
+        final current = await queueEntry(pushed.id);
+        // Deleted mid-push: a create's delete removes the row and the entry,
+        // and nothing must bring either back.
+        if (current == null) return;
+        if (current.op != pushed.op || current.payload != pushed.payload) {
+          // A newer change landed during the push and still has to go out.
+          // After a create the server knows the contact, so it goes as an
+          // update; any other merged entry already says what to send.
+          if (pushed.op == SyncOp.create && current.op == SyncOp.create) {
+            await (_db.update(_db.syncQueue)
+                  ..where((q) => q.id.equals(current.id)))
+                .write(const SyncQueueCompanion(op: Value(SyncOp.update)));
+          }
+          return;
+        }
+        await (_db.delete(
+          _db.syncQueue,
+        )..where((q) => q.id.equals(current.id))).go();
+        await _setStatus(current.contactId, SyncStatus.synced);
+      });
+
+  /// Records a push that failed. With [retryAt] null the entry has given up
+  /// and the contact shows as failed.
+  Future<void> recordFailure(
+    SyncQueueEntry pushed, {
+    required int attempts,
+    required String error,
+    required DateTime? retryAt,
+  }) => _db.transaction(() async {
+    final current = await queueEntry(pushed.id);
+    // Changed during the push: the new content starts with fresh retries.
+    if (current == null ||
+        current.op != pushed.op ||
+        current.payload != pushed.payload) {
+      return;
+    }
+    await (_db.update(
+      _db.syncQueue,
+    )..where((q) => q.id.equals(current.id))).write(
+      SyncQueueCompanion(
+        attempts: Value(attempts),
+        lastError: Value(error),
+        nextAttemptAt: Value(retryAt),
+      ),
+    );
+    if (retryAt == null) await _setStatus(current.contactId, SyncStatus.failed);
+  });
+
+  Future<void> retryFailed({int? contactId}) => _db.transaction(() async {
+    final failed = _db.selectOnly(_db.contacts)
+      ..addColumns([_db.contacts.id])
+      ..where(
+        _db.contacts.syncStatus.equalsValue(SyncStatus.failed) &
+            (contactId == null
+                ? const Constant(true)
+                : _db.contacts.id.equals(contactId)),
+      );
+    final ids = await failed.map((row) => row.read(_db.contacts.id)!).get();
+    if (ids.isEmpty) return;
+    await (_db.update(
+      _db.syncQueue,
+    )..where((q) => q.contactId.isIn(ids))).write(
+      const SyncQueueCompanion(
+        attempts: Value(0),
+        nextAttemptAt: Value(null),
+        lastError: Value(null),
+      ),
+    );
+    await (_db.update(_db.contacts)..where((c) => c.id.isIn(ids))).write(
+      const ContactsCompanion(syncStatus: Value(SyncStatus.pending)),
+    );
+  });
+
+  /// Contacts whose last change gave up, deleted ones included: their rows
+  /// are hidden, so only this count can tell the user about them.
+  Stream<int> watchFailedCount() {
+    final count = _db.contacts.id.count();
+    return (_db.selectOnly(_db.contacts)
+          ..addColumns([count])
+          ..where(_db.contacts.syncStatus.equalsValue(SyncStatus.failed)))
+        .map((row) => row.read(count)!)
+        .watchSingle();
+  }
+
+  Future<void> _setStatus(int contactId, SyncStatus status) =>
+      (_db.update(_db.contacts)..where((c) => c.id.equals(contactId))).write(
+        ContactsCompanion(syncStatus: Value(status)),
+      );
+
   Future<SyncQueueEntry?> _entryFor(int contactId) => (_db.select(
     _db.syncQueue,
   )..where((q) => q.contactId.equals(contactId))).getSingleOrNull();

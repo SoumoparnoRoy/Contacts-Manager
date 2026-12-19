@@ -1,7 +1,9 @@
 import 'package:contacts_manager/data/providers.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
+import 'package:contacts_manager/domain/usecases/watch_contact.dart';
 import 'package:contacts_manager/presentation/app.dart';
+import 'package:contacts_manager/presentation/common/retry_sync.dart';
 import 'package:contacts_manager/presentation/contact_detail/contact_detail_screen.dart';
 import 'package:contacts_manager/presentation/contact_form/contact_form_screen.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart';
@@ -9,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/sync_fakes.dart';
 import '../contacts_list/fakes.dart';
 import 'fakes.dart';
 
@@ -26,10 +29,15 @@ void main() {
   });
 
   /// The whole app, so the tests go through the real routes.
-  Future<void> showApp(WidgetTester tester) async {
+  Future<void> showApp(
+    WidgetTester tester, {
+    WatchContact? watchContact,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          syncEngineProvider.overrideWithValue(IdleSyncEngine()),
+          failedSyncCountProvider.overrideWith((ref) => Stream.value(0)),
           contactsProvider.overrideWith(
             (ref) => Stream.value(stored.values.toList()),
           ),
@@ -38,7 +46,9 @@ void main() {
           ),
           createContactProvider.overrideWithValue(create),
           updateContactProvider.overrideWithValue(update),
-          watchContactProvider.overrideWithValue(FakeWatchContact(stored)),
+          watchContactProvider.overrideWithValue(
+            watchContact ?? FakeWatchContact(stored),
+          ),
         ],
         child: const ContactsApp(),
       ),
@@ -219,6 +229,39 @@ void main() {
     expect(update.calls.single.$2.lastName, 'Johnson-Hart');
     expect(find.byType(ContactFormScreen), findsNothing);
     expect(find.byType(ContactDetailScreen), findsOneWidget);
+  });
+
+  testWidgets('a stored change while editing reaches untouched fields only', (
+    tester,
+  ) async {
+    final emily = stored[1]!;
+    final live = LiveWatchContact(emily);
+    await showApp(tester, watchContact: live);
+    await tester.tap(find.text('Emily Johnson'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit contact'));
+    await tester.pumpAndSettle();
+    await fill(tester, {'Last name': 'Johnson-Hart'});
+
+    // A refresh rewrites the stored email and last name, and the sync status
+    // changes, while the form is open.
+    live.emit(
+      emily.copyWith(
+        lastName: 'Johnston',
+        email: 'emily.j@example.com',
+        syncStatus: SyncStatus.pending,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('emily.j@example.com'), findsOneWidget);
+    expect(find.text('Johnson-Hart'), findsOneWidget);
+
+    await tester.tap(save());
+    await tester.pumpAndSettle();
+    final saved = update.calls.single.$2;
+    expect(saved.email, 'emily.j@example.com');
+    expect(saved.lastName, 'Johnson-Hart');
   });
 
   testWidgets('Save with nothing changed leaves the contact as it was', (

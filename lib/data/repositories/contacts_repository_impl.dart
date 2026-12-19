@@ -49,7 +49,8 @@ class ContactsRepositoryImpl implements ContactsRepository {
     await _local.upsertFromServer(page.users);
   }
 
-  // Writes never touch the network; the sync queue carries them to the server.
+  // Writes never touch the network. The sync engine sees each queue write
+  // and carries it to the server.
   @override
   Future<int> createContact(ContactDraft draft) => _local.createContact(draft);
 
@@ -59,6 +60,13 @@ class ContactsRepositoryImpl implements ContactsRepository {
 
   @override
   Future<void> deleteContact(int id) => _local.deleteContact(id);
+
+  @override
+  Future<void> retryFailedSync({int? contactId}) =>
+      _local.retryFailed(contactId: contactId);
+
+  @override
+  Stream<int> watchFailedSyncCount() => _local.watchFailedCount();
 
   Contact _toEntity(ContactRow row) => Contact(
     id: row.id,

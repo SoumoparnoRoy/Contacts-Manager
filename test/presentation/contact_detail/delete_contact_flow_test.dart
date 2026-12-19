@@ -5,6 +5,7 @@ import 'package:contacts_manager/data/remote/contacts_remote_data_source.dart';
 import 'package:contacts_manager/data/remote/models/user_dto.dart';
 import 'package:contacts_manager/data/repositories/contacts_repository_impl.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
+import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
 import 'package:contacts_manager/presentation/app.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -14,9 +15,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../helpers/sync_fakes.dart';
+
 class _MockRemote extends Mock implements ContactsRemoteDataSource {}
 
-// From the ⋮ menu to the database, with the server unreachable throughout.
+// From the ⋮ menu to the database. The server is unreachable except in the
+// last test, where the sync engine sends the delete.
 void main() {
   late AppDatabase db;
   late _MockRemote remote;
@@ -72,12 +76,19 @@ void main() {
   Future<ContactRow?> row(int id) =>
       (db.select(db.contacts)..where((c) => c.id.equals(id))).getSingleOrNull();
 
-  Future<void> openDetail(WidgetTester tester, String name) async {
+  Future<void> openDetail(
+    WidgetTester tester,
+    String name, {
+    bool online = false,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           contactsRemoteDataSourceProvider.overrideWithValue(remote),
+          networkStatusProvider.overrideWithValue(
+            FakeNetworkStatus(online: online),
+          ),
         ],
         child: const ContactsApp(),
       ),
@@ -150,6 +161,24 @@ void main() {
     expect(find.text('Contact info'), findsOneWidget);
     await tester.runAsync(() async {
       expect((await row(1))!.isDeleted, isFalse);
+      expect(await queue(), isEmpty);
+    });
+  });
+
+  testWidgets('online, the sync engine sends the delete and the row syncs', (
+    tester,
+  ) async {
+    when(() => remote.deleteUser(1)).thenAnswer((_) async {});
+    await openDetail(tester, 'Emily Johnson', online: true);
+
+    await confirm(tester);
+    await tester.pumpAndSettle();
+
+    verify(() => remote.deleteUser(1)).called(1);
+    await tester.runAsync(() async {
+      final deleted = (await row(1))!;
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.syncStatus, SyncStatus.synced);
       expect(await queue(), isEmpty);
     });
   });

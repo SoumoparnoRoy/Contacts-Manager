@@ -6,6 +6,7 @@ import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
 import 'package:contacts_manager/presentation/app.dart';
 import 'package:contacts_manager/presentation/common/failure_message.dart';
+import 'package:contacts_manager/presentation/common/retry_sync.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_list_screen.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ void main() {
             yield* rows.stream;
           }),
           loadContactsPageProvider.overrideWithValue(loadPage),
+          failedSyncCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
         child: MaterialApp(
           theme: ContactsApp.theme(Brightness.light),

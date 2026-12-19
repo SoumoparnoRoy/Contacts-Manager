@@ -5,6 +5,7 @@ import 'package:contacts_manager/presentation/contact_search/contact_search_view
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/sync_fakes.dart';
 import '../contacts_list/fakes.dart';
 import 'fakes.dart';
 
@@ -12,6 +13,7 @@ import 'fakes.dart';
 // debounce timer without real waiting. No widget is pumped.
 void main() {
   late FakeSearchRemoteContacts searchRemote;
+  late FakeNetworkStatus network;
   late ProviderContainer container;
 
   ContactSearchNotifier notifier() =>
@@ -20,8 +22,12 @@ void main() {
 
   void start() {
     searchRemote = FakeSearchRemoteContacts();
+    network = FakeNetworkStatus();
     container = ProviderContainer(
-      overrides: [searchRemoteContactsProvider.overrideWithValue(searchRemote)],
+      overrides: [
+        searchRemoteContactsProvider.overrideWithValue(searchRemote),
+        networkStatusProvider.overrideWithValue(network),
+      ],
     );
     // Keeps the auto-disposed notifier alive between reads.
     container.listen(contactSearchProvider, (_, _) {});
@@ -118,6 +124,26 @@ void main() {
     await tester.pump();
     expect(searchRemote.calls, ['em', 'em']);
     expect(state().serverFailure, isNull);
+    expect(state().isSearchingServer, isTrue);
+    container.dispose();
+  });
+
+  testWidgets('the network coming back searches again and clears the note', (
+    tester,
+  ) async {
+    start();
+    await tester.pump();
+    searchRemote.failWith = const NetworkFailure();
+    notifier().setQuery('em');
+    await tester.pump(ContactSearchNotifier.debounce);
+    expect(searchNote(state()), SearchNote.offline);
+
+    searchRemote.failWith = null;
+    network.online = true;
+    await tester.pump();
+
+    expect(searchRemote.calls, ['em', 'em']);
+    expect(searchNote(state()), isNull);
     expect(state().isSearchingServer, isTrue);
     container.dispose();
   });

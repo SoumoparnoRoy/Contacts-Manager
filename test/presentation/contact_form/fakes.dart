@@ -43,3 +43,30 @@ class FakeWatchContact implements WatchContact {
   @override
   Stream<Contact?> call(int id) => Stream.value(contacts[id]);
 }
+
+/// One contact whose stored value a test can change while a screen shows it.
+class LiveWatchContact implements WatchContact {
+  LiveWatchContact(this._latest);
+
+  Contact _latest;
+  final _changes = StreamController<Contact>.broadcast();
+
+  void emit(Contact contact) {
+    _latest = contact;
+    _changes.add(contact);
+  }
+
+  @override
+  Stream<Contact?> call(int id) {
+    StreamSubscription<Contact>? changes;
+    late final StreamController<Contact?> controller;
+    controller = StreamController<Contact?>(
+      onListen: () {
+        controller.add(_latest);
+        changes = _changes.stream.listen(controller.add);
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return controller.stream;
+  }
+}

@@ -2,6 +2,7 @@ import 'package:contacts_manager/presentation/common/failure_message.dart';
 import 'package:contacts_manager/presentation/contacts_list/contact_card.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_list_view.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart';
+import 'package:contacts_manager/presentation/contacts_list/failed_sync_banner.dart';
 import 'package:contacts_manager/presentation/router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +45,7 @@ class ContactsListScreen extends ConsumerWidget {
                   padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: _CreatePill(),
                 ),
+                const FailedSyncBanner(),
                 Expanded(
                   child: RefreshIndicator(
                     onRefresh: refresh,
