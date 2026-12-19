@@ -4,6 +4,7 @@ import 'package:contacts_manager/data/providers.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/entities/sync_status.dart';
 import 'package:contacts_manager/domain/failure.dart';
+import 'package:contacts_manager/domain/usecases/retry_failed_sync.dart';
 import 'package:contacts_manager/presentation/app.dart';
 import 'package:contacts_manager/presentation/common/failure_message.dart';
 import 'package:contacts_manager/presentation/common/retry_sync.dart';
@@ -14,6 +15,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
+
+class _FakeRetryFailedSync extends Fake implements RetryFailedSync {
+  final calls = <int?>[];
+
+  @override
+  Future<void> call({int? contactId}) async => calls.add(contactId);
+}
 
 void main() {
   late StreamController<List<Contact>> rows;
@@ -26,7 +34,12 @@ void main() {
 
   tearDown(() => rows.close());
 
-  Future<void> showList(WidgetTester tester, List<Contact> initial) async {
+  Future<void> showList(
+    WidgetTester tester,
+    List<Contact> initial, {
+    int failedCount = 0,
+    RetryFailedSync? retry,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -35,7 +48,10 @@ void main() {
             yield* rows.stream;
           }),
           loadContactsPageProvider.overrideWithValue(loadPage),
-          failedSyncCountProvider.overrideWith((ref) => Stream.value(0)),
+          failedSyncCountProvider.overrideWith(
+            (ref) => Stream.value(failedCount),
+          ),
+          if (retry != null) retryFailedSyncProvider.overrideWithValue(retry),
         ],
         child: MaterialApp(
           theme: ContactsApp.theme(Brightness.light),
@@ -182,5 +198,138 @@ void main() {
     );
     // Large text puts the phone on its own line instead of cutting it short.
     expect(find.text('+44 7700 900123'), findsOneWidget);
+  });
+
+  testWidgets('the offline state at 2x text on a wide, short screen scrolls '
+      'instead of overflowing', (tester) async {
+    // A tablet in landscape: wider than the message's 360 limit, so the
+    // text wraps more than the full width would suggest.
+    tester.view.physicalSize = const Size(1160, 560);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    loadPage.onLoad = (_) async => throw const NetworkFailure();
+
+    await showList(tester, const []);
+
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(FilledButton, 'Retry'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+  });
+
+  group('the header above the list', () {
+    final many = [for (var i = 1; i <= 30; i++) contact(i, 'Person$i')];
+
+    void useScreen(WidgetTester tester, Size size, {double textScale = 2}) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+
+    double? searchTop(WidgetTester tester) {
+      final field = find.text('Search contacts');
+      if (field.evaluate().isEmpty) return null;
+      final top = tester.getTopLeft(field).dy;
+      return top < 0 ? null : top;
+    }
+
+    testWidgets('scrolls away on a short screen and comes back at the top', (
+      tester,
+    ) async {
+      useScreen(tester, const Size(800, 330));
+      await showList(tester, many);
+      expect(tester.takeException(), isNull);
+      expect(searchTop(tester), isNotNull);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(searchTop(tester), isNull);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      expect(searchTop(tester), isNotNull);
+    });
+
+    testWidgets('scrolls away at normal text when less than two cards of '
+        'list would show', (tester) async {
+      useScreen(tester, const Size(800, 300), textScale: 1);
+      await showList(tester, many, failedCount: 1);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      expect(searchTop(tester), isNull);
+    });
+
+    testWidgets('keeps the scroll position when the header starts scrolling', (
+      tester,
+    ) async {
+      // Portrait, then the screen gets short (the keyboard on the route
+      // above, or a rotation).
+      useScreen(tester, const Size(400, 850));
+      await showList(tester, many);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('Person1 Cook'), findsNothing);
+
+      tester.view.physicalSize = const Size(800, 330);
+      await tester.pumpAndSettle();
+
+      expect(searchTop(tester), isNull);
+      expect(find.text('Person1 Cook'), findsNothing);
+    });
+
+    testWidgets('stays pinned on a tablet in landscape at 2x text', (
+      tester,
+    ) async {
+      useScreen(tester, const Size(1160, 733));
+      await showList(tester, many, failedCount: 1);
+      final before = searchTop(tester);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      expect(searchTop(tester), before);
+    });
+
+    testWidgets('stays pinned on a tall screen', (tester) async {
+      useScreen(tester, const Size(400, 850));
+      await showList(tester, many);
+      final before = searchTop(tester);
+      expect(before, isNotNull);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      expect(searchTop(tester), before);
+      expect(find.text('Person1 Cook'), findsNothing);
+    });
+
+    testWidgets(
+      'the banner\'s Retry still works once scrolled back into view',
+      (tester) async {
+        useScreen(tester, const Size(800, 330));
+        final retry = _FakeRetryFailedSync();
+        await showList(tester, many, failedCount: 2, retry: retry);
+
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+        await tester.pumpAndSettle();
+        expect(find.text("2 changes couldn't sync"), findsNothing);
+
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, 2000));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+        await tester.pump();
+
+        expect(retry.calls, [null]);
+      },
+    );
   });
 }

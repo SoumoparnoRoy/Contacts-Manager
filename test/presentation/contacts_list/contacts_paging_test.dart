@@ -5,12 +5,14 @@ import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../helpers/sync_fakes.dart';
 import 'fakes.dart';
 
 void main() {
   group('ContactsPagingNotifier', () {
     late FakeLoadContactsPage loadPage;
     late ProviderContainer container;
+    late FakeNetworkStatus network;
 
     ContactsPagingNotifier notifier() =>
         container.read(contactsPagingProvider.notifier);
@@ -24,8 +26,12 @@ void main() {
 
     setUp(() {
       loadPage = FakeLoadContactsPage((_) async => true);
+      network = FakeNetworkStatus(online: true);
       container = ProviderContainer(
-        overrides: [loadContactsPageProvider.overrideWithValue(loadPage)],
+        overrides: [
+          loadContactsPageProvider.overrideWithValue(loadPage),
+          networkStatusProvider.overrideWithValue(network),
+        ],
       );
     });
 
@@ -62,6 +68,39 @@ void main() {
 
       expect(loadPage.calls, [0, 20, 20]);
       expect(state().failure, isNull);
+    });
+
+    test(
+      'a page that failed offline loads again when the network returns',
+      () async {
+        // The list screen watches it; unwatched, Riverpod pauses its listeners.
+        container.listen(contactsPagingProvider, (_, _) {});
+        network.online = false;
+        loadPage.onLoad = (_) async => throw const NetworkFailure();
+        await startAndLoadFirstPage();
+        expect(state().failure, isA<NetworkFailure>());
+
+        loadPage.onLoad = (_) async => true;
+        network.online = true;
+        await pumpEventQueue();
+
+        expect(loadPage.calls, [0, 0]);
+        expect(state().failure, isNull);
+        expect(state().nextSkip, 20);
+      },
+    );
+
+    test('a server error waits for Retry when the network returns', () async {
+      container.listen(contactsPagingProvider, (_, _) {});
+      network.online = false;
+      loadPage.onLoad = (_) async => throw const ServerFailure(500);
+      await startAndLoadFirstPage();
+
+      network.online = true;
+      await pumpEventQueue();
+
+      expect(loadPage.calls, [0]);
+      expect(state().failure, isA<ServerFailure>());
     });
 
     test(

@@ -206,6 +206,23 @@ void main() {
     expect(find.textContaining('No matches for'), findsOneWidget);
   });
 
+  testWidgets('no matches at 2x text on a wide, short screen does not '
+      'overflow', (tester) async {
+    // A tablet in landscape with the keyboard up.
+    tester.view.physicalSize = const Size(1160, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await showSearch(tester, textScale: 2);
+    await type(tester, 'zzqq');
+    searchRemote.answers.single.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('No matches for “zzqq”'), findsOneWidget);
+  });
+
   testWidgets('the list search bar opens search and back returns', (
     tester,
   ) async {

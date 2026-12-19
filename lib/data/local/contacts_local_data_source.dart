@@ -236,8 +236,9 @@ class ContactsLocalDataSource {
       });
 
   /// Records a push that failed. With [retryAt] null the entry has given up
-  /// and the contact shows as failed.
-  Future<void> recordFailure(
+  /// and the contact shows as failed. False when nothing was written because
+  /// the entry changed or went away during the push.
+  Future<bool> recordFailure(
     SyncQueueEntry pushed, {
     required int attempts,
     required String error,
@@ -248,7 +249,7 @@ class ContactsLocalDataSource {
     if (current == null ||
         current.op != pushed.op ||
         current.payload != pushed.payload) {
-      return;
+      return false;
     }
     await (_db.update(
       _db.syncQueue,
@@ -260,6 +261,7 @@ class ContactsLocalDataSource {
       ),
     );
     if (retryAt == null) await _setStatus(current.contactId, SyncStatus.failed);
+    return true;
   });
 
   Future<void> retryFailed({int? contactId}) => _db.transaction(() async {

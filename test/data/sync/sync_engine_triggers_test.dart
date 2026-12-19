@@ -130,6 +130,7 @@ void main() {
         attempts: i.namedArguments[#attempts] as int,
         nextAttemptAt: i.namedArguments[#retryAt] as DateTime?,
       );
+      return true;
     });
     when(() => remote.updateUser(1, any())).thenThrow(const ServerFailure(503));
 
@@ -137,18 +138,67 @@ void main() {
     queueWrites.add(null);
     await tester.pump();
     verify(() => remote.updateUser(1, any())).called(1);
-    expect(
-      entries.single.nextAttemptAt,
-      failedAt.add(const Duration(seconds: 2)),
-    );
+    final due = entries.single.nextAttemptAt!;
+    expect(due.microsecondsSinceEpoch % Duration.microsecondsPerSecond, 0);
+    expect(due.isBefore(failedAt.add(const Duration(seconds: 2))), isFalse);
+    expect(due.isBefore(failedAt.add(const Duration(seconds: 3))), isTrue);
 
     when(() => remote.updateUser(1, any())).thenAnswer((_) async {});
-    await tester.pump(const Duration(milliseconds: 1999));
+    await tester.pump(
+      due.difference(tester.binding.clock.now()) -
+          const Duration(milliseconds: 1),
+    );
     verifyNever(() => remote.updateUser(1, any()));
 
     await tester.pump(const Duration(milliseconds: 1));
     verify(() => remote.updateUser(1, any())).called(1);
     expect(entries, isEmpty);
     await stop(tester);
+  });
+
+  testWidgets('not when the failure was never recorded', (tester) async {
+    await start(tester, online: true);
+    // The entry changed during the push, so the database kept the new
+    // content and its fresh start instead of this retry time.
+    when(
+      () => mockLocal.recordFailure(
+        any(),
+        attempts: any(named: 'attempts'),
+        error: any(named: 'error'),
+        retryAt: any(named: 'retryAt'),
+      ),
+    ).thenAnswer((_) async => false);
+    when(() => remote.updateUser(1, any())).thenThrow(const ServerFailure(503));
+
+    entries.add(update1());
+    queueWrites.add(null);
+    await tester.pump();
+    verify(() => remote.updateUser(1, any())).called(1);
+    clearInteractions(mockLocal);
+
+    await tester.pump(const Duration(minutes: 2));
+    verifyNever(() => mockLocal.queueInOrder());
+    await stop(tester);
+  });
+
+  testWidgets('nothing is written for a push answered after dispose', (
+    tester,
+  ) async {
+    await start(tester, online: true);
+    final answer = Completer<void>();
+    when(() => remote.updateUser(1, any())).thenAnswer((_) => answer.future);
+
+    entries.add(update1());
+    queueWrites.add(null);
+    await tester.pump();
+    verify(() => remote.updateUser(1, any())).called(1);
+
+    // As in the provider: dispose isn't awaited.
+    unawaited(engine.dispose());
+    answer.complete();
+    await tester.pump();
+
+    verifyNever(() => mockLocal.completeEntry(any()));
+    expect(entries, hasLength(1));
   });
 }

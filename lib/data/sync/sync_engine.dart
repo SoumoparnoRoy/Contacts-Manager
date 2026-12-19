@@ -44,6 +44,7 @@ class SyncEngine {
 
   /// What the device reports; false until the first report arrives.
   bool _online = false;
+  bool _disposed = false;
   Future<void>? _running;
   bool _again = false;
 
@@ -96,9 +97,11 @@ class SyncEngine {
     }
   }
 
-  /// Stops after the push in flight, if any, so nothing writes to the
-  /// database once its owner closes it.
+  /// Stops after the push in flight, if any. A push whose answer arrives
+  /// after this writes nothing, so a caller that can't wait for the returned
+  /// future can still close the database straight away.
   Future<void> dispose() async {
+    _disposed = true;
     _online = false;
     _timer?.cancel();
     for (final subscription in _subscriptions) {
@@ -143,6 +146,7 @@ class SyncEngine {
 
   /// False when the server couldn't be reached, which ends the pass.
   Future<bool> _push(SyncQueueEntry entry) async {
+    Failure? failure;
     try {
       switch (entry.op) {
         case SyncOp.create:
@@ -152,28 +156,30 @@ class SyncEngine {
         case SyncOp.delete:
           await _remote.deleteUser(entry.contactId);
       }
-      await _local.completeEntry(entry);
-    } on NetworkFailure {
-      return false;
-    } on TimeoutFailure {
-      return false;
-    } on CancelledFailure {
-      return false;
-    } on NotFoundFailure {
-      if (notFoundCountsAsSynced(op: entry.op, contactId: entry.contactId)) {
+    } on Failure catch (caught) {
+      failure = caught;
+    }
+    // Disposed while the request was out: the database may already be shut.
+    if (_disposed) return false;
+    switch (failure) {
+      case null:
         await _local.completeEntry(entry);
-      } else {
-        await _giveUp(entry, 'not found');
-      }
-    } on ServerFailure catch (failure) {
-      final status = failure.statusCode;
-      if (status != null && _wontChangeOnRetry(status)) {
-        await _giveUp(entry, 'rejected ($status)');
-      } else {
-        await _retryLater(entry, 'server error ($status)');
-      }
-    } on Failure catch (failure) {
-      await _retryLater(entry, failure.runtimeType.toString());
+      case NetworkFailure() || TimeoutFailure() || CancelledFailure():
+        return false;
+      case NotFoundFailure():
+        if (notFoundCountsAsSynced(op: entry.op, contactId: entry.contactId)) {
+          await _local.completeEntry(entry);
+        } else {
+          await _giveUp(entry, 'not found');
+        }
+      case ServerFailure(:final statusCode):
+        if (statusCode != null && _wontChangeOnRetry(statusCode)) {
+          await _giveUp(entry, 'rejected ($statusCode)');
+        } else {
+          await _retryLater(entry, 'server error ($statusCode)');
+        }
+      case final other:
+        await _retryLater(entry, other.runtimeType.toString());
     }
     return true;
   }
@@ -187,14 +193,26 @@ class SyncEngine {
     final attempts = entry.attempts + 1;
     final retryAt = attempts >= maxAttempts
         ? null
-        : _now().add(backoffDelay(attempts, _random));
-    await _local.recordFailure(
+        : _wholeSecondUp(_now().add(backoffDelay(attempts, _random)));
+    final written = await _local.recordFailure(
       entry,
       attempts: attempts,
       error: error,
       retryAt: retryAt,
     );
-    if (retryAt != null) _noteDue(retryAt);
+    // Not written means the entry changed during the push and starts again
+    // with no wait; the write that changed it already asked for a pass.
+    if (written && retryAt != null) _noteDue(retryAt);
+  }
+
+  /// The database keeps whole seconds and drops the rest, so a time stored
+  /// as it is would read back up to a second early and a pass started by
+  /// something else would retry before the backoff ran out.
+  static DateTime _wholeSecondUp(DateTime at) {
+    final past = at.microsecondsSinceEpoch % Duration.microsecondsPerSecond;
+    return past == 0
+        ? at
+        : at.add(Duration(microseconds: Duration.microsecondsPerSecond - past));
   }
 
   Future<void> _giveUp(SyncQueueEntry entry, String error) => _local
@@ -202,6 +220,8 @@ class SyncEngine {
 
   void _schedule(DateTime at) {
     _timer?.cancel();
+    // A pass that ends after dispose leaves nothing behind to fire.
+    if (_disposed) return;
     final wait = at.difference(_now());
     _timer = Timer(
       wait.isNegative ? Duration.zero : wait,

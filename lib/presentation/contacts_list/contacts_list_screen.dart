@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:contacts_manager/presentation/common/failure_message.dart';
 import 'package:contacts_manager/presentation/contacts_list/contact_card.dart';
 import 'package:contacts_manager/presentation/contacts_list/contacts_list_view.dart';
@@ -5,17 +7,39 @@ import 'package:contacts_manager/presentation/contacts_list/contacts_paging.dart
 import 'package:contacts_manager/presentation/contacts_list/failed_sync_banner.dart';
 import 'package:contacts_manager/presentation/router.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-class ContactsListScreen extends ConsumerWidget {
+class ContactsListScreen extends ConsumerStatefulWidget {
   const ContactsListScreen({super.key});
 
+  @override
+  ConsumerState<ContactsListScreen> createState() => _ContactsListScreenState();
+}
+
+class _ContactsListScreenState extends ConsumerState<ContactsListScreen> {
   // A phone-width column reads better than rows stretched across a tablet.
   static const _maxContentWidth = 760.0;
 
+  double? _headerHeight;
+  double? _cardHeight;
+
+  // Keeps the scroll position when the list moves between header layouts.
+  final _listKey = GlobalKey();
+
+  void _onHeaderHeight(double height) {
+    if (mounted && height != _headerHeight) {
+      setState(() => _headerHeight = height);
+    }
+  }
+
+  void _onCardHeight(double height) {
+    if (mounted && height != _cardHeight) setState(() => _cardHeight = height);
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final view = contactsListView(
       ref.watch(contactsProvider),
       ref.watch(contactsPagingProvider),
@@ -35,52 +59,73 @@ class ContactsListScreen extends ConsumerWidget {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-            child: Column(
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: _SearchField(),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: _CreatePill(),
-                ),
-                const FailedSyncBanner(),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: refresh,
-                    child: CustomScrollView(
-                      // Pull-to-refresh also works on the empty, offline and
-                      // error states, which don't fill the screen.
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      slivers: [
-                        switch (view) {
-                          InitialLoadingView() => const _PlaceholderCards(),
-                          OfflineView() => _MessageSliver.offline(
-                            onRetry: paging.loadMore,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scrollsAway = _headerScrollsAway(constraints.maxHeight);
+                final header = _ReportHeight(
+                  onHeight: _onHeaderHeight,
+                  child: const Column(children: _header),
+                );
+                final list = RefreshIndicator(
+                  key: _listKey,
+                  onRefresh: refresh,
+                  child: CustomScrollView(
+                    // Pull-to-refresh also works on the empty, offline and
+                    // error states, which don't fill the screen.
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      if (scrollsAway) SliverToBoxAdapter(child: header),
+                      switch (view) {
+                        InitialLoadingView() => const _PlaceholderCards(),
+                        OfflineView() => _MessageSliver.offline(
+                          onRetry: paging.loadMore,
+                        ),
+                        ErrorView(:final failure) => _MessageSliver.error(
+                          failure: failureMessage(failure),
+                          onRetry: paging.loadMore,
+                        ),
+                        EmptyView() => const _MessageSliver.empty(),
+                        LoadedView(:final items, :final footer) =>
+                          _ContactsSliver(
+                            items: items,
+                            footer: footer,
+                            onLoadMore: paging.loadMore,
+                            onCardHeight: _onCardHeight,
                           ),
-                          ErrorView(:final failure) => _MessageSliver.error(
-                            failure: failureMessage(failure),
-                            onRetry: paging.loadMore,
-                          ),
-                          EmptyView() => const _MessageSliver.empty(),
-                          LoadedView(:final items, :final footer) =>
-                            _ContactsSliver(
-                              items: items,
-                              footer: footer,
-                              onLoadMore: paging.loadMore,
-                            ),
-                        },
-                      ],
-                    ),
+                      },
+                    ],
                   ),
-                ),
-              ],
+                );
+                if (scrollsAway) return list;
+                return Column(
+                  children: [
+                    header,
+                    Expanded(child: list),
+                  ],
+                );
+              },
             ),
           ),
         ),
       ),
     );
+  }
+
+  static const _header = [
+    Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 8), child: _SearchField()),
+    Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 4), child: _CreatePill()),
+    FailedSyncBanner(),
+  ];
+
+  /// The header scrolls with the list when pinning it would leave less than
+  /// about two contact cards of room, too little to scroll through.
+  bool _headerScrollsAway(double available) {
+    final header = _headerHeight;
+    if (header == null) return false;
+    final card =
+        _cardHeight ??
+        ContactCard.minHeight * MediaQuery.textScalerOf(context).scale(16) / 16;
+    return available - header < 2 * card;
   }
 }
 
@@ -172,15 +217,18 @@ class _ContactsSliver extends StatelessWidget {
     required this.items,
     required this.footer,
     required this.onLoadMore,
+    required this.onCardHeight,
   });
 
   final List<ContactsListItem> items;
   final ListFooter footer;
   final VoidCallback onLoadMore;
+  final ValueChanged<double> onCardHeight;
 
   @override
   Widget build(BuildContext context) {
     final hasFooter = footer is! NoFooter;
+    final firstCard = items.indexWhere((item) => item is ContactEntry);
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       sliver: SliverList.builder(
@@ -199,11 +247,15 @@ class _ContactsSliver extends StatelessWidget {
               :final isFirstInGroup,
               :final isLastInGroup,
             ) =>
-              ContactCard(
+              _ReportHeight(
                 key: ValueKey(contact.id),
-                contact: contact,
-                isFirstInGroup: isFirstInGroup,
-                isLastInGroup: isLastInGroup,
+                // One fixed yardstick, so scrolling can't flip the header.
+                onHeight: index == firstCard ? onCardHeight : null,
+                child: ContactCard(
+                  contact: contact,
+                  isFirstInGroup: isFirstInGroup,
+                  isLastInGroup: isLastInGroup,
+                ),
               ),
           };
         },
@@ -401,40 +453,55 @@ class _MessageSliver extends StatelessWidget {
       ),
     };
 
-    return SliverFillRemaining(
-      hasScrollBody: false,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(32, 24, 32, 48),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(
-                  radius: 44,
-                  backgroundColor: background,
-                  child: Icon(icon, size: 40, color: foreground),
+    // Not SliverFillRemaining: it measures intrinsic height at full width,
+    // ignoring the 360 cap below, so wrapped text overflowed on wide screens.
+    return SliverLayoutBuilder(
+      builder: (context, constraints) => SliverToBoxAdapter(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(
+              0,
+              constraints.viewportMainAxisExtent -
+                  constraints.precedingScrollExtent,
+            ),
+          ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(32, 24, 32, 48),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 44,
+                      backgroundColor: background,
+                      child: Icon(icon, size: 40, color: foreground),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      body,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    if (onRetry case final retry?) ...[
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        onPressed: retry,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 20),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  body,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                if (onRetry case final retry?) ...[
-                  const SizedBox(height: 24),
-                  FilledButton(onPressed: retry, child: const Text('Retry')),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -444,3 +511,44 @@ class _MessageSliver extends StatelessWidget {
 }
 
 enum _MessageKind { offline, error, empty }
+
+/// Reports its child's height once the frame ends (no rebuild mid-layout).
+class _ReportHeight extends SingleChildRenderObjectWidget {
+  const _ReportHeight({super.key, required this.onHeight, super.child});
+
+  final ValueChanged<double>? onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderReportHeight(onHeight);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderReportHeight renderObject,
+  ) => renderObject.onHeight = onHeight;
+}
+
+class _RenderReportHeight extends RenderProxyBox {
+  _RenderReportHeight(this._onHeight);
+
+  ValueChanged<double>? _onHeight;
+  double? _reported;
+
+  set onHeight(ValueChanged<double>? value) {
+    if (value == _onHeight) return;
+    _onHeight = value;
+    _reported = null;
+    if (value != null) markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height;
+    final report = _onHeight;
+    if (report == null || height == _reported) return;
+    _reported = height;
+    WidgetsBinding.instance.addPostFrameCallback((_) => report(height));
+  }
+}

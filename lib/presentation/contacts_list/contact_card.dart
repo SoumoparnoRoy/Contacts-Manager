@@ -16,6 +16,8 @@ class ContactCard extends StatelessWidget {
     this.highlight = '',
   });
 
+  static const minHeight = 72.0;
+
   final Contact contact;
   final bool isFirstInGroup;
   final bool isLastInGroup;
@@ -49,7 +51,7 @@ class ContactCard extends StatelessWidget {
         child: InkWell(
           onTap: () => context.push(AppRoutes.detail(contact.id)),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
+            constraints: const BoxConstraints(minHeight: minHeight),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(

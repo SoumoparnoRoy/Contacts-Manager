@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:contacts_manager/data/providers.dart';
 import 'package:contacts_manager/domain/entities/contact.dart';
 import 'package:contacts_manager/domain/failure.dart';
+import 'package:contacts_manager/presentation/common/online_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -35,6 +38,16 @@ abstract class ContactsPaging with _$ContactsPaging {
 class ContactsPagingNotifier extends Notifier<ContactsPaging> {
   @override
   ContactsPaging build() {
+    // A page that failed for want of a connection loads again once there is
+    // one, so the first launch offline doesn't wait on a tap of Retry.
+    ref.listen(onlineProvider, (previous, next) {
+      final failure = state.failure;
+      if (next.value == true &&
+          previous?.value != true &&
+          (failure is NetworkFailure || failure is TimeoutFailure)) {
+        unawaited(loadMore());
+      }
+    });
     // State can't change during build, so the first page starts right after.
     Future.microtask(loadMore);
     return const ContactsPaging();

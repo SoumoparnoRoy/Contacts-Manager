@@ -262,6 +262,23 @@ void main() {
       expect(await status(1), SyncStatus.failed);
     });
 
+    test('a retry time between seconds is never read back early', () async {
+      // Stored as is, 10:00:02.600 would read back as 10:00:02, and a pass
+      // at 10:00:02.300 would retry early.
+      now = now.add(const Duration(milliseconds: 600));
+      await local.updateContact(1, _ada);
+      when(() => remote.updateUser(1, any()))
+          .thenThrow(const ServerFailure(503));
+      await sync();
+
+      final due = (await queue()).single.nextAttemptAt!;
+      expect(due, DateTime(2026, 12, 19, 10, 0, 3));
+
+      now = DateTime(2026, 12, 19, 10, 0, 2, 300);
+      await engine.sync();
+      verify(() => remote.updateUser(1, any())).called(1);
+    });
+
     test('an entry backing off does not hold up the ones after it', () async {
       await local.updateContact(1, _ada);
       await local.updateContact(2, _ada);

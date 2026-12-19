@@ -65,6 +65,8 @@ final syncEngineProvider = Provider<SyncEngine>((ref) {
   );
   ref.onDispose(() {
     lifecycle.dispose();
+    // Riverpod can't wait here, and the database closes next; the engine
+    // writes nothing once disposed, so a push still out is harmless.
     unawaited(engine.dispose());
   });
   return engine;
